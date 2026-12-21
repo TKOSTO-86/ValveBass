@@ -8,11 +8,11 @@
 
 constexpr int kNumSlots = 8;      // slots 0-3: pedals before the amp, slots 4-7: effects after the cab
 
-class TubeStackProcessor : public juce::AudioProcessor
+class ValveBassProcessor : public juce::AudioProcessor
 {
 public:
-    TubeStackProcessor();
-    ~TubeStackProcessor() override = default;
+    ValveBassProcessor();
+    ~ValveBassProcessor() override = default;
 
     void prepareToPlay (double sampleRate, int samplesPerBlock) override;
     void releaseResources() override {}
@@ -63,5 +63,5 @@ private:
     std::atomic<float> *pK[10], *pF[5], *pS[10], *pW[6];
     std::atomic<float> *pType[kNumSlots], *pOn[kNumSlots], *pKnob[kNumSlots][tube::kMaxKnobs];
 
-    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (TubeStackProcessor)
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ValveBassProcessor)
 };

@@ -1,7 +1,7 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
 
-juce::AudioProcessorValueTreeState::ParameterLayout TubeStackProcessor::createLayout()
+juce::AudioProcessorValueTreeState::ParameterLayout ValveBassProcessor::createLayout()
 {
     using F = juce::AudioParameterFloat;
     using Range = juce::NormalisableRange<float>;
@@ -65,7 +65,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout TubeStackProcessor::createLa
     return layout;
 }
 
-TubeStackProcessor::TubeStackProcessor()
+ValveBassProcessor::ValveBassProcessor()
     : AudioProcessor (BusesProperties()
                           .withInput  ("Input",  juce::AudioChannelSet::stereo(), true)
                           .withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
@@ -89,14 +89,14 @@ TubeStackProcessor::TubeStackProcessor()
     }
 }
 
-bool TubeStackProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
+bool ValveBassProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
 {
     const auto& in = layouts.getMainInputChannelSet();
     if (in != layouts.getMainOutputChannelSet()) return false;
     return in == juce::AudioChannelSet::mono() || in == juce::AudioChannelSet::stereo();
 }
 
-void TubeStackProcessor::prepareToPlay (double sr, int samplesPerBlock)
+void ValveBassProcessor::prepareToPlay (double sr, int samplesPerBlock)
 {
     sampleRate = sr;
     maxBlock = std::max (1, samplesPerBlock);
@@ -118,7 +118,7 @@ void TubeStackProcessor::prepareToPlay (double sr, int samplesPerBlock)
     setLatencySamples (ampLatency);
 }
 
-void TubeStackProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)
+void ValveBassProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)
 {
     juce::ScopedNoDenormals noDenormals;
 
@@ -230,18 +230,18 @@ void TubeStackProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
     }
 }
 
-juce::AudioProcessorEditor* TubeStackProcessor::createEditor() { return new TubeStackEditor (*this); }
+juce::AudioProcessorEditor* ValveBassProcessor::createEditor() { return new ValveBassEditor (*this); }
 
-void TubeStackProcessor::getStateInformation (juce::MemoryBlock& destData)
+void ValveBassProcessor::getStateInformation (juce::MemoryBlock& destData)
 {
     if (auto xml = apvts.copyState().createXml()) copyXmlToBinary (*xml, destData);
 }
 
-void TubeStackProcessor::setStateInformation (const void* data, int sizeInBytes)
+void ValveBassProcessor::setStateInformation (const void* data, int sizeInBytes)
 {
     if (auto xml = getXmlFromBinary (data, sizeInBytes))
         if (xml->hasTagName (apvts.state.getType()))
             apvts.replaceState (juce::ValueTree::fromXml (*xml));
 }
 
-juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new TubeStackProcessor(); }
+juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new ValveBassProcessor(); }
