@@ -5,7 +5,7 @@
 
 namespace tube
 {
-/** Bass amp head. Signal path (per model):
+/** Bass amp head (7 models: M-Pulse, Big Block, M9 Carbine, LH500, HA3500, Shuttle, Streamliner). Signal path (per model):
       input pad/mute -> HPF -> bright -> [4x OS: tube / solid-state preamp stages] -> tone stack, shape filters,
       graphic or semi-parametric EQ, compressor, volume -> (DI tap) -> [4x OS: master + power stage / limiter]. */
 class Amp
@@ -28,8 +28,8 @@ public:
         os2.initProcessing ((size_t) std::max (1, maxBlockSize));
         inGain.reset (fs, 0.03); volSm.reset (fs, 0.03);
         g1Sm.reset (osFs, 0.03); g2Sm.reset (osFs, 0.03); g3Sm.reset (osFs, 0.03); lvlASm.reset (osFs, 0.03); lvlBSm.reset (osFs, 0.03);
-        masterSm.reset (osFs, 0.03);
-        c1.setCutoff (osFs, 25.0); c2.setCutoff (osFs, 20.0); c3.setCutoff (osFs, 20.0); outDC.setCutoff (osFs, 15.0);
+        masterSm.reset (osFs, 0.03); odSm.reset (osFs, 0.03); odLvlSm.reset (osFs, 0.03);
+        c1.setCutoff (osFs, 25.0); c2.setCutoff (osFs, 20.0); c3.setCutoff (osFs, 20.0); c4.setCutoff (osFs, 20.0); outDC.setCutoff (osFs, 15.0);
         compAtk = 1.f - (float) std::exp (-1.0 / (0.012 * fs)); compRel = 1.f - (float) std::exp (-1.0 / (0.160 * fs));
         firstBlock = true; haveParams = false;
         reset();
@@ -40,7 +40,7 @@ public:
         os1.reset(); os2.reset();
         for (auto* b : { &inHP, &brightF, &bassF, &midF, &trebF, &sh0, &sh1, &sh2 }) b->reset();
         for (auto& b : eq) b.reset();
-        c1.reset(); c2.reset(); c3.reset(); outDC.reset();
+        c1.reset(); c2.reset(); c3.reset(); c4.reset(); outDC.reset();
         compEnv = 0;
     }
 
@@ -66,6 +66,9 @@ public:
         const float tMaster = (v.masterKnob >= 0 ? taper (K (v.masterKnob)) : 1.0f) * dbToLin (v.powerDb);
         const float levelA = hybrid (v) ? taper (K (0)) * 1.4f : 1.0f, levelB = hybrid (v) ? taper (K (1)) * 1.1f : 0.0f;
         if (hybrid (v)) tG1 = dbToLin (6.0f);
+        // Big Block 750 style overdrive channel (k2 = drive, k9 = O.D. master, w2 = on)
+        const bool odOn = (model == 1) && p.w[1] > 0.5f;
+        const float tOd = dbToLin (K (1) * 34.0f - 4.0f), tOdLvl = taper (K (8)) * 1.3f;
 
         if (firstBlock)
         {
@@ -73,11 +76,13 @@ public:
             g1Sm.setCurrentAndTargetValue (tG1); g2Sm.setCurrentAndTargetValue (tG2); g3Sm.setCurrentAndTargetValue (tG3);
             lvlASm.setCurrentAndTargetValue (levelA); lvlBSm.setCurrentAndTargetValue (levelB);
             masterSm.setCurrentAndTargetValue (tMaster);
+            odSm.setCurrentAndTargetValue (tOd); odLvlSm.setCurrentAndTargetValue (tOdLvl);
             firstBlock = false;
         }
         inGain.setTargetValue (tIn); volSm.setTargetValue (tVol * dbToLin (v.trimDb + soloDb (p, model)));
         g1Sm.setTargetValue (tG1); g2Sm.setTargetValue (tG2); g3Sm.setTargetValue (tG3);
         lvlASm.setTargetValue (levelA); lvlBSm.setTargetValue (levelB); masterSm.setTargetValue (tMaster);
+        odSm.setTargetValue (tOd); odLvlSm.setTargetValue (tOdLvl); odActive = odOn;
 
         cur = &v; limiter = (model == 3 && p.w[4] > 0.5f);
         compOn = compEnabled (p, model);
@@ -146,8 +151,8 @@ private:
     {
         //                  gk  g1min g1max  g2   g3  st3   b1    b2    b3   scale vol mst  powDb trim  inHP  mute hiG hiDb
         static const Voice v[kNumAmps] = {
-            /* M-Pulse  */ { 0,  0,   24,    8,   0, false, .16f, .10f, 0,   .85f, -1,  6,  10,   -8,  28,  false, false, 0 },
-            /* WalkAbt  */ { 0,  0,   22,    8,   0, false, .15f, .10f, 0,   .85f, -1,  6,  10,   -8,  30,  false, false, 0 },
+            /* M-Pulse  */ { 0,  0,   24,    8,   0, false, .16f, .10f, 0,   .85f, -1,  6,  10,   -10, 28,  false, false, 0 },
+            /* BigBlock */ { 0,  0,   26,    8,   4, true,  .16f, .10f, .08f, .85f, -1,  6,  10,   -14, 28,  true,  false, 0 },
             /* M9       */ { 0,  0,   26,    8,   0, false, .18f, .12f, 0,   .85f, -1,  6,  10,   -8,  32,  false, false, 0 },
             /* LH500    */ { 1,  0,   22,    6,   0, false, .12f, .08f, 0,   .80f, -1, -1,   1,   -8,  30,  false, false, 0 },
             /* HA3500   */ { 0,  0,   12,    0,   0, false, .05f, .03f, 0,   .90f, -1,  6,  12,    4,  25,  false, false, 0 },
@@ -180,6 +185,8 @@ private:
         s = triode (s * g2Sm.getNextValue(), v.bias2) * v.scale;
         s = c2.process (s);
         if (v.stage3) { s = triode (s * g3Sm.getNextValue(), v.bias3) * v.scale; s = c3.process (s); }
+        const float og = odSm.getNextValue(), ol = odLvlSm.getNextValue();
+        if (odActive) { s = triode (s * og, v.bias3 + 0.12f) * v.scale; s = c4.process (s) * ol; }   // overdrive channel
         return s;
     }
 
@@ -216,12 +223,11 @@ private:
                 if (eqOn) for (int i = 0; i < 5; ++i) eq[(size_t) i].setPeak (fs, sweep (p.f[i] * 0.1f, lo[i], hi[i]), 1.1, S (i));
                 break;
             }
-            case 1:   // WalkAbout style: 3-band semi-parametric EQ with wide sweeps
+            case 1:   // Big Block 750 style: active bass / treble, passive mid, active mid with sweepable frequency, overdrive channel
             {
-                bassF.setLowShelf (fs, 60, 0.7, dB (2, 15)); midF.setPeak (fs, 400, 0.55, dB (3, 9));
-                trebF.setHighShelf (fs, 2500, 0.7, dB (4, 15));
-                static const double lo[3] = { 30, 200, 1200 }, hi[3] = { 300, 2000, 12000 };
-                if (eqOn) for (int i = 0; i < 3; ++i) eq[(size_t) i].setPeak (fs, sweep (p.f[i] * 0.1f, lo[i], hi[i]), 1.0, S (i));
+                bassF.setLowShelf (fs, 62, 0.7, dB (2, 15)); midF.setPeak (fs, 400, 0.55, dB (3, 9));
+                trebF.setHighShelf (fs, 3200, 0.7, dB (4, 15));
+                sh1.setPeak (fs, sweep (K (7), 200, 2000), 1.0, dB (5, 12));
                 break;
             }
             case 2:   // M9 Carbine style: Deep, passive mid, 5 voices, 9-band graphic
@@ -278,12 +284,12 @@ private:
     double fs = 44100.0, osFs = 176400.0;
     juce::dsp::Oversampling<float> os1 { 1, 2, juce::dsp::Oversampling<float>::filterHalfBandPolyphaseIIR, true, true };
     juce::dsp::Oversampling<float> os2 { 1, 2, juce::dsp::Oversampling<float>::filterHalfBandPolyphaseIIR, true, true };
-    juce::SmoothedValue<float> inGain, volSm, g1Sm, g2Sm, g3Sm, lvlASm, lvlBSm, masterSm;
+    juce::SmoothedValue<float> inGain, volSm, g1Sm, g2Sm, g3Sm, lvlASm, lvlBSm, masterSm, odSm, odLvlSm;
     Biquad inHP, brightF, bassF, midF, trebF, sh0, sh1, sh2, eq[10];
-    DCBlock c1, c2, c3, outDC;
+    DCBlock c1, c2, c3, c4, outDC;
     const Voice* cur = &voice (0);
     float compEnv = 0, compAtk = .01f, compRel = .001f, compThr = 0, compRatio = 2, compMakeup = 1;
-    bool compOn = false, limiter = false, firstBlock = true, haveParams = false;
+    bool compOn = false, limiter = false, odActive = false, firstBlock = true, haveParams = false;
     Params lastParams;
 };
 } // namespace tube

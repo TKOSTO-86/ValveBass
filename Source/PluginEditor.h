@@ -29,7 +29,22 @@ struct Combo
     void init (juce::Component& parent, APVTS& state, const juce::String& id, const juce::StringArray& items);
 };
 
-/** Amp front panel: rebuilt from the selected model's ControlSpec list. */
+/** Look-and-feel for the faceplate-style amp panels: style 0 = brushed-aluminium knobs, 1 = black knobs, 2 = chrome knobs.
+    Also draws the graphic-EQ faders and the small toggle switches. */
+class FaceLnF : public juce::LookAndFeel_V4
+{
+public:
+    explicit FaceLnF (int styleIn) : style (styleIn) {}
+    void drawRotarySlider (juce::Graphics&, int x, int y, int w, int h, float pos, float start, float end, juce::Slider&) override;
+    void drawLinearSlider (juce::Graphics&, int x, int y, int w, int h, float pos, float minPos, float maxPos,
+                           juce::Slider::SliderStyle, juce::Slider&) override;
+    void drawToggleButton (juce::Graphics&, juce::ToggleButton&, bool highlighted, bool down) override;
+private:
+    int style;
+};
+
+/** Amp front panel: rebuilt from the selected model's ControlSpec list. Models with a "skin" are drawn as a faceplate
+    (controls placed by the spec's x / y); the others use the generic flow layout. */
 class AmpPanel : public juce::Component
 {
 public:
@@ -38,6 +53,8 @@ public:
     void resized() override;
 private:
     void rebuild();
+    void applyPreset (int index);
+    FaceLnF& lnfFor (int skin) { return skin == 1 ? lnf0 : skin == 2 ? lnf1 : lnf2; }
     struct Item
     {
         tube::ControlSpec spec;
@@ -48,7 +65,10 @@ private:
     };
     APVTS& state;
     Combo amp;
-    juce::Label brand;
+    juce::Label brand, presetNote;
+    juce::ComboBox presetBox;
+    juce::Rectangle<float> face;
+    FaceLnF lnf0 { 0 }, lnf1 { 1 }, lnf2 { 2 };   // declared before items: must outlive the controls that use them
     std::vector<std::unique_ptr<Item>> items;
     int model = 0;
 };
@@ -123,15 +143,15 @@ private:
 };
 } // namespace ui
 
-class TubeStackEditor : public juce::AudioProcessorEditor
+class ValveBassEditor : public juce::AudioProcessorEditor
 {
 public:
-    explicit TubeStackEditor (TubeStackProcessor&);
+    explicit ValveBassEditor (ValveBassProcessor&);
     void paint (juce::Graphics&) override;
     void resized() override;
 private:
     void select (int tile);
-    TubeStackProcessor& proc;
+    ValveBassProcessor& proc;
     ui::ChainStrip strip;
     ui::InputPanel inputPanel;
     std::array<std::unique_ptr<ui::PedalPanel>, kNumSlots> pedals;
@@ -140,5 +160,5 @@ private:
     ui::OutputPanel outPanel;
     juce::Component* current = nullptr;
 
-    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (TubeStackEditor)
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ValveBassEditor)
 };

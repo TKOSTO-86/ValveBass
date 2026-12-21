@@ -60,6 +60,241 @@ void Combo::init (juce::Component& parent, APVTS& st, const juce::String& id, co
 }
 
 //==============================================================================
+// Faceplate drawing helpers
+namespace
+{
+using juce::Colour;
+using juce::Graphics;
+using juce::Rectangle;
+
+constexpr float kPi = juce::MathConstants<float>::pi;
+
+Colour skinText (int skin) { return skin == 1 ? Colour (0xff1c1d20) : Colour (0xffeceae2); }
+
+void drawJack (Graphics& g, float cx, float cy)
+{
+    g.setColour (Colour (0xff0c0c0c)); g.fillEllipse (cx - 13, cy - 13, 26, 26);
+    g.setGradientFill (juce::ColourGradient (Colour (0xfff2f2f2), cx - 9, cy - 9, Colour (0xff7a7c82), cx + 9, cy + 9, false));
+    g.fillEllipse (cx - 10, cy - 10, 20, 20);
+    g.setColour (Colour (0xff0b0b0b)); g.fillEllipse (cx - 5.5f, cy - 5.5f, 11, 11);
+    g.setColour (Colour (0xff4a4a4d)); g.drawEllipse (cx - 5.5f, cy - 5.5f, 11, 11, 1.0f);
+}
+
+void drawJewel (Graphics& g, float cx, float cy, Colour c)
+{
+    g.setColour (Colour (0xff0c0c0c)); g.fillEllipse (cx - 13, cy - 13, 26, 26);
+    g.setGradientFill (juce::ColourGradient (c.brighter (0.6f), cx - 4, cy - 5, c.darker (0.7f), cx + 8, cy + 9, true));
+    g.fillEllipse (cx - 10, cy - 10, 20, 20);
+    g.setColour (juce::Colours::white.withAlpha (0.55f)); g.fillEllipse (cx - 6, cy - 7, 6, 4);
+}
+
+void drawPowerSwitch (Graphics& g, float cx, float cy)
+{
+    g.setColour (Colour (0xff0c0c0c)); g.fillEllipse (cx - 11, cy - 11, 22, 22);
+    g.setGradientFill (juce::ColourGradient (Colour (0xfff0f0f0), cx - 8, cy - 8, Colour (0xff7a7c82), cx + 8, cy + 8, false));
+    g.fillEllipse (cx - 8, cy - 8, 16, 16);
+    g.setColour (Colour (0xff2c2d30)); g.fillRoundedRectangle (cx - 2.5f, cy - 13, 5, 16, 2.0f);
+    g.setColour (Colour (0xffc9cbd0)); g.fillRoundedRectangle (cx - 2.5f, cy - 13, 5, 6, 2.0f);
+}
+
+void drawVents (Graphics& g, Rectangle<float> r, int n, Colour c)
+{
+    const float sw = r.getWidth() / (float) (n * 2 - 1);
+    g.setColour (c);
+    for (int i = 0; i < n; ++i) g.fillRoundedRectangle (r.getX() + (float) i * 2.0f * sw, r.getY(), sw, r.getHeight(), sw * 0.5f);
+}
+
+void drawChromeBar (Graphics& g, Rectangle<float> r, float corner = 5.0f)
+{
+    g.setGradientFill (juce::ColourGradient (Colour (0xfff6f6f8), r.getX(), r.getY(), Colour (0xff6e7076), r.getRight(), r.getY(), false));
+    g.fillRoundedRectangle (r, corner);
+    g.setColour (juce::Colours::black.withAlpha (0.45f)); g.drawRoundedRectangle (r, corner, 1.0f);
+}
+
+void drawBadge (Graphics& g, Rectangle<float> r, bool dark)
+{
+    g.setColour (dark ? Colour (0xff1a1a1c) : Colour (0xffe6e7ea)); g.fillRoundedRectangle (r, 4.0f);
+    g.setColour (dark ? Colour (0xffb8bac0) : Colour (0xff2d3a6d)); g.drawRoundedRectangle (r.reduced (1.5f), 3.0f, 1.2f);
+    g.setColour (dark ? Colour (0xfff0f0f2) : Colour (0xff2d3a6d));
+    g.setFont (juce::FontOptions (r.getHeight() * 0.54f, juce::Font::bold));
+    g.drawText ("MESA", r.withTrimmedBottom (r.getHeight() * 0.28f).toNearestInt(), juce::Justification::centred);
+    g.setFont (juce::FontOptions (r.getHeight() * 0.22f, juce::Font::plain));
+    g.drawText ("ENGINEERING", r.withTrimmedTop (r.getHeight() * 0.68f).toNearestInt(), juce::Justification::centred);
+}
+
+void drawText (Graphics& g, const juce::String& t, float x, float y, float w, float h, float size, Colour c,
+               juce::Justification j = juce::Justification::centred, int style = juce::Font::bold)
+{
+    g.setColour (c); g.setFont (juce::FontOptions (size, style));
+    g.drawText (t, Rectangle<float> (x, y, w, h).toNearestInt(), j);
+}
+
+/** Draws the faceplate of the given skin (1 M-Pulse, 2 M9 Carbine, 3 Big Block) inside f. Controls are placed on top by AmpPanel. */
+void paintFaceplate (Graphics& g, int skin, Rectangle<float> f)
+{
+    if (f.isEmpty()) return;
+    const float W = f.getWidth(), H = f.getHeight();
+    auto X = [&] (float fx) { return f.getX() + fx * W; };
+    auto Y = [&] (float fy) { return f.getY() + fy * H; };
+
+    if (skin == 1)   // ---------------------------------------------------------------- M-Pulse 600: silver panel, black control plates
+    {
+        g.setGradientFill (juce::ColourGradient (Colour (0xffe0e1e4), f.getX(), f.getY(), Colour (0xffb9bbc0), f.getX(), f.getBottom(), false));
+        g.fillRoundedRectangle (f, 5.0f);
+        for (float yy = f.getY() + 3; yy < f.getBottom() - 2; yy += 3.0f)
+        { g.setColour ((((int) yy) & 1 ? juce::Colours::white : juce::Colours::black).withAlpha (0.035f)); g.drawHorizontalLine ((int) yy, f.getX() + 4, f.getRight() - 4); }
+        g.setColour (Colour (0xff6d6f75)); g.drawRoundedRectangle (f.reduced (0.5f), 5.0f, 1.3f);
+        drawChromeBar (g, { X (0.014f), Y (0.07f), 0.034f * W, 0.86f * H });
+        drawChromeBar (g, { X (0.952f), Y (0.07f), 0.034f * W, 0.86f * H });
+
+        const Colour dark (0xff131315);
+        g.setColour (dark);
+        g.fillRoundedRectangle ({ X (0.113f), Y (0.52f), 0.226f * W, 0.40f * H }, 4.0f);
+        g.fillRoundedRectangle ({ X (0.662f), Y (0.52f), 0.222f * W, 0.40f * H }, 4.0f);
+        drawText (g, "FOUR-STAGE VACUUM TUBE PREAMPLIFIER", X (0.113f), Y (0.835f), 0.226f * W, 12, 7.5f, Colour (0xfff2f2f2));
+        drawText (g, "COMPRESSION", X (0.670f), Y (0.835f), 0.10f * W, 12, 7.5f, Colour (0xfff2f2f2));
+        drawText (g, "MASTER VOLUMES", X (0.778f), Y (0.835f), 0.10f * W, 12, 7.5f, Colour (0xfff2f2f2));
+
+        g.setColour (Colour (0xff3b3d44).withAlpha (0.55f));
+        g.drawRoundedRectangle ({ X (0.378f), Y (0.06f), 0.246f * W, 0.88f * H }, 6.0f, 1.2f);
+        drawText (g, "SEMI PARAMETRIC EQUALIZER", X (0.378f), Y (0.905f), 0.246f * W, 12, 7.5f, Colour (0xff25262a));
+        for (int i = 0; i < 5; ++i) drawText (g, "0 dB", X (0.396f + 0.0525f * (float) i) - 20, Y (0.30f) - 30, 40, 10, 7.5f, Colour (0xff25262a));
+
+        drawVents (g, { X (0.143f), Y (0.20f), 0.162f * W, 0.28f * H }, 10, Colour (0xff1b1b1d));
+        drawVents (g, { X (0.690f), Y (0.20f), 0.125f * W, 0.28f * H }, 7, Colour (0xff1b1b1d));
+        drawBadge (g, { X (0.5f) - 44, Y (0.04f), 88, 22 }, false);
+        g.setColour (Colour (0xff4b3fa8)); g.setFont (juce::FontOptions (21.0f, juce::Font::bold | juce::Font::italic));
+        g.drawText ("M-PULSE", Rectangle<float> (X (0.113f), Y (0.04f), 130, 26).toNearestInt(), juce::Justification::centredLeft);
+        g.setColour (Colour (0xff8a8c93)); g.setFont (juce::FontOptions (20.0f, juce::Font::bold));
+        g.drawText ("600", Rectangle<float> (X (0.113f) + 100, Y (0.04f), 60, 26).toNearestInt(), juce::Justification::centredLeft);
+        drawText (g, "SIMUL STATE POWER", X (0.70f), Y (0.07f), 0.16f * W, 12, 8.0f, Colour (0xff6d6f75), juce::Justification::centred, juce::Font::italic);
+        drawJack (g, X (0.084f), Y (0.30f));
+        drawText (g, "INPUT", X (0.084f) - 25, Y (0.30f) - 28, 50, 10, 7.5f, Colour (0xff25262a));
+        drawJewel (g, X (0.92f), Y (0.30f), Colour (0xff4aa3ff));
+        drawPowerSwitch (g, X (0.92f), Y (0.72f));
+        drawText (g, "POWER", X (0.92f) - 25, Y (0.72f) + 14, 50, 10, 7.5f, Colour (0xff25262a));
+    }
+    else if (skin == 2)   // ---------------------------------------------------------- M9 Carbine: black panel, 9-band slider window
+    {
+        g.setGradientFill (juce::ColourGradient (Colour (0xff2a2a2d), f.getX(), f.getY(), Colour (0xff101012), f.getX(), f.getBottom(), false));
+        g.fillRoundedRectangle (f, 5.0f);
+        g.setColour (Colour (0xff4a4a4f)); g.drawRoundedRectangle (f.reduced (0.5f), 5.0f, 1.3f);
+        for (float xx : { 0.022f, 0.955f })
+        {
+            auto r = Rectangle<float> (X (xx), Y (0.10f), 0.023f * W, 0.80f * H);
+            g.setGradientFill (juce::ColourGradient (Colour (0xff6c6d73), r.getX(), r.getY(), Colour (0xff1d1d20), r.getRight(), r.getY(), false));
+            g.fillRoundedRectangle (r, 5.0f);
+        }
+        drawVents (g, { X (0.235f), Y (0.20f), 0.10f * W, 0.30f * H }, 5, Colour (0xff050505));
+        drawVents (g, { X (0.700f), Y (0.20f), 0.14f * W, 0.30f * H }, 7, Colour (0xff050505));
+
+        auto win = Rectangle<float> (X (0.378f), Y (0.17f), 0.244f * W, 0.76f * H);
+        g.setColour (Colour (0xff070708)); g.fillRoundedRectangle (win, 3.0f);
+        g.setColour (Colour (0xff5d5d63)); g.drawRoundedRectangle (win, 3.0f, 1.2f);
+        drawBadge (g, { X (0.5f) - 44, Y (0.035f), 88, 22 }, true);
+        g.setColour (Colour (0xffd5d6da));
+        drawText (g, "TRANS-CLASS POWER", X (0.115f), Y (0.06f), 0.20f * W, 11, 8.0f, Colour (0xffc9cad0), juce::Justification::centredLeft, juce::Font::italic);
+        drawText (g, "Vacuum Tube Preamplifier  /  MOSFET Power", X (0.115f), Y (0.115f), 0.25f * W, 11, 7.0f, Colour (0xff9fa0a6), juce::Justification::centredLeft, juce::Font::italic);
+        g.setColour (Colour (0xfff0eee6)); g.setFont (juce::FontOptions (25.0f, juce::Font::bold | juce::Font::italic));
+        g.drawText ("M9 CARBINE", Rectangle<float> (X (0.70f), Y (0.03f), 0.22f * W, 34).toNearestInt(), juce::Justification::centredRight);
+        drawJack (g, X (0.083f), Y (0.30f));
+        drawText (g, "INPUT", X (0.083f) - 25, Y (0.30f) - 28, 50, 10, 7.5f, Colour (0xffb9bac0));
+        drawJewel (g, X (0.93f), Y (0.28f), Colour (0xffa070ff));
+        drawPowerSwitch (g, X (0.93f), Y (0.72f));
+        drawText (g, "POWER", X (0.93f) - 25, Y (0.72f) + 14, 50, 10, 7.5f, Colour (0xffb9bac0));
+    }
+    else   // ---------------------------------------------------------------------- Big Block 750: black panel, chrome grille, plate of knobs
+    {
+        g.setGradientFill (juce::ColourGradient (Colour (0xff222225), f.getX(), f.getY(), Colour (0xff0d0d0f), f.getX(), f.getBottom(), false));
+        g.fillRoundedRectangle (f, 5.0f);
+        g.setColour (Colour (0xff55565b)); g.drawRoundedRectangle (f.reduced (0.5f), 5.0f, 1.3f);
+        drawChromeBar (g, { X (0.008f), Y (0.10f), 0.026f * W, 0.80f * H }, 7.0f);
+        drawChromeBar (g, { X (0.966f), Y (0.10f), 0.026f * W, 0.80f * H }, 7.0f);
+
+        auto grille = Rectangle<float> (X (0.22f), Y (0.07f), 0.58f * W, 0.27f * H);
+        drawChromeBar (g, grille, 4.0f);
+        drawVents (g, { grille.getX() + 8, grille.getY() + 6, 0.235f * W, grille.getHeight() - 12 }, 24, Colour (0xff1a1a1c));
+        drawVents (g, { X (0.545f), grille.getY() + 6, 0.245f * W, grille.getHeight() - 12 }, 24, Colour (0xff1a1a1c));
+        drawBadge (g, { X (0.5f) - 52, grille.getCentreY() - 15, 104, 30 }, true);
+
+        drawText (g, "M-PULSE", X (0.075f), Y (0.07f), 0.12f * W, 16, 13.0f, Colour (0xffe8e9ec), juce::Justification::centredLeft, juce::Font::bold | juce::Font::italic);
+        drawText (g, "SIMUL STATE BASS AMPLIFIER", X (0.075f), Y (0.17f), 0.14f * W, 10, 6.5f, Colour (0xff9fa0a6), juce::Justification::centredLeft, juce::Font::plain);
+        g.setColour (Colour (0xffe8e9ec)); g.setFont (juce::FontOptions (22.0f, juce::Font::bold | juce::Font::italic));
+        g.drawText ("BIG BLOCK 750", Rectangle<float> (X (0.805f), Y (0.07f), 0.155f * W, 28).toNearestInt(), juce::Justification::centredRight);
+
+        drawJack (g, X (0.097f), Y (0.47f)); drawJack (g, X (0.153f), Y (0.47f));
+        drawText (g, "INPUT", X (0.097f) - 25, Y (0.47f) - 29, 50, 10, 7.5f, Colour (0xffd4d5d9));
+        drawText (g, "TUNER", X (0.153f) - 25, Y (0.47f) - 29, 50, 10, 7.5f, Colour (0xffd4d5d9));
+        g.setColour (Colour (0xff8d8f96).withAlpha (0.85f));
+        g.drawRoundedRectangle ({ X (0.250f), Y (0.50f), 0.520f * W, 0.43f * H }, 6.0f, 1.2f);
+        drawText (g, "8-STAGE VACUUM TUBE PREAMPLIFIER", X (0.250f), Y (0.86f), 0.52f * W, 12, 7.5f, Colour (0xfff2f2f2));
+        drawPowerSwitch (g, X (0.868f), Y (0.34f));
+        drawText (g, "POWER", X (0.868f) - 25, Y (0.34f) + 14, 50, 10, 7.5f, Colour (0xffd4d5d9));
+        drawJewel (g, X (0.925f), Y (0.34f), Colour (0xff4a7bff));
+    }
+}
+} // namespace
+
+void FaceLnF::drawRotarySlider (Graphics& g, int x, int y, int w, int h, float pos, float start, float end, juce::Slider&)
+{
+    const auto b = Rectangle<float> ((float) x, (float) y, (float) w, (float) h).reduced (2.0f);
+    const float d = std::min (b.getWidth(), b.getHeight()), r = d * 0.5f;
+    const auto c = b.getCentre();
+    const float ang = start + pos * (end - start);
+
+    Colour hi, lo, ring, pointer;
+    if (style == 0)      { hi = Colour (0xfff4f4f6); lo = Colour (0xff9a9ca2); ring = Colour (0xff5d5f65); pointer = Colour (0xff202226); }
+    else if (style == 1) { hi = Colour (0xff4d4d52); lo = Colour (0xff0b0b0d); ring = Colour (0xff000000); pointer = Colour (0xfff4f4f4); }
+    else                 { hi = Colour (0xfffbfbfc); lo = Colour (0xff767980); ring = Colour (0xff34363a); pointer = Colour (0xff17181a); }
+
+    g.setColour (juce::Colours::black.withAlpha (0.35f)); g.fillEllipse (c.x - r + 1.5f, c.y - r + 2.5f, d, d);
+    g.setGradientFill (juce::ColourGradient (hi, c.x - r * 0.45f, c.y - r * 0.55f, lo, c.x + r * 0.55f, c.y + r * 0.75f, true));
+    g.fillEllipse (c.x - r, c.y - r, d, d);
+    g.setColour (ring); g.drawEllipse (c.x - r, c.y - r, d, d, 1.5f);
+    const float r2 = r * 0.70f;
+    g.setGradientFill (juce::ColourGradient (lo.brighter (0.15f), c.x - r2 * 0.5f, c.y - r2 * 0.6f, hi.darker (0.1f), c.x + r2 * 0.6f, c.y + r2 * 0.7f, true));
+    g.fillEllipse (c.x - r2, c.y - r2, r2 * 2.0f, r2 * 2.0f);
+    g.setColour (ring.withAlpha (0.55f)); g.drawEllipse (c.x - r2, c.y - r2, r2 * 2.0f, r2 * 2.0f, 1.0f);
+
+    juce::Path p; p.addRoundedRectangle (-1.8f, -r * 0.94f, 3.6f, r * 0.62f, 1.4f);
+    g.setColour (pointer); g.fillPath (p, juce::AffineTransform::rotation (ang).translated (c.x, c.y));
+}
+
+void FaceLnF::drawLinearSlider (Graphics& g, int x, int y, int w, int h, float pos, float, float, juce::Slider::SliderStyle, juce::Slider&)
+{
+    const float cx = (float) x + (float) w * 0.5f, top = (float) y + 2.0f, bot = (float) (y + h) - 2.0f;
+    g.setColour (Colour (0xff000000)); g.fillRoundedRectangle (cx - 2.5f, top, 5.0f, bot - top, 2.5f);
+    g.setColour (juce::Colours::white.withAlpha (0.16f)); g.drawLine (cx, top + 2, cx, bot - 2, 1.0f);
+    const float mid = (float) y + (float) h * 0.5f;
+    g.setColour (juce::Colours::white.withAlpha (0.35f)); g.drawLine (cx - 9, mid, cx - 4, mid, 1.0f); g.drawLine (cx + 4, mid, cx + 9, mid, 1.0f);
+    const float cw = std::min ((float) w - 1.0f, 22.0f), ch = 12.0f;
+    Rectangle<float> cap (cx - cw * 0.5f, pos - ch * 0.5f, cw, ch);
+    g.setColour (juce::Colours::black.withAlpha (0.5f)); g.fillRoundedRectangle (cap.translated (0, 1.5f), 2.0f);
+    g.setGradientFill (juce::ColourGradient (Colour (0xffd9dade), cap.getX(), cap.getY(), Colour (0xff6f7176), cap.getX(), cap.getBottom(), false));
+    g.fillRoundedRectangle (cap, 2.0f);
+    g.setColour (Colour (0xff1a1a1c)); g.drawRoundedRectangle (cap, 2.0f, 1.0f);
+    g.drawLine (cap.getX() + 3, cap.getCentreY(), cap.getRight() - 3, cap.getCentreY(), 1.3f);
+}
+
+void FaceLnF::drawToggleButton (Graphics& g, juce::ToggleButton& b, bool, bool)
+{
+    const auto r = b.getLocalBounds().toFloat();
+    auto sw = Rectangle<float> (0, 0, 32, 15).withCentre ({ r.getCentreX(), r.getY() + 10.0f });
+    const bool on = b.getToggleState();
+    const auto accent = b.findColour (juce::ToggleButton::tickColourId);
+    g.setColour (juce::Colours::black.withAlpha (0.45f)); g.fillRoundedRectangle (sw.translated (0, 1.5f), 7.5f);
+    g.setColour (on ? accent : Colour (0xff2b2c30)); g.fillRoundedRectangle (sw, 7.5f);
+    g.setColour (juce::Colours::black.withAlpha (0.75f)); g.drawRoundedRectangle (sw, 7.5f, 1.2f);
+    const float tx = on ? sw.getRight() - 9.0f : sw.getX() + 9.0f;
+    g.setGradientFill (juce::ColourGradient (Colour (0xfff2f2f4), tx - 3, sw.getY(), Colour (0xff80828a), tx + 3, sw.getBottom(), false));
+    g.fillEllipse (tx - 6.0f, sw.getCentreY() - 6.0f, 12.0f, 12.0f);
+    g.setColour (Colour (0xff2a2b2e)); g.drawEllipse (tx - 6.0f, sw.getCentreY() - 6.0f, 12.0f, 12.0f, 1.0f);
+    g.setColour (b.findColour (juce::ToggleButton::textColourId));
+    g.setFont (juce::FontOptions (9.0f, juce::Font::bold));
+    g.drawText (b.getButtonText(), r.withTrimmedTop (21.0f).toNearestInt(), juce::Justification::centredTop);
+}
+
+//==============================================================================
 AmpPanel::AmpPanel (APVTS& s) : state (s)
 {
     juce::StringArray names;
@@ -67,7 +302,40 @@ AmpPanel::AmpPanel (APVTS& s) : state (s)
     amp.init (*this, s, "amp", names);
     amp.box.onChange = [this] { rebuild(); };
     addAndMakeVisible (brand);
+    presetBox.onChange = [this]
+    {
+        const int id = presetBox.getSelectedId();
+        if (id >= 2) { applyPreset (id - 2); presetBox.setSelectedId (1, juce::dontSendNotification); }
+    };
+    addAndMakeVisible (presetBox);
+    addAndMakeVisible (presetNote);
     rebuild();
+}
+
+void AmpPanel::applyPreset (int index)
+{
+    const auto& spec = tube::ampSpec (model);
+    if (index < 0 || index >= (int) spec.presets.size()) return;
+    const auto& p = spec.presets[(size_t) index];
+    auto set = [this] (const juce::String& id, float realValue)
+    {
+        if (auto* prm = state.getParameter (id))
+        {
+            prm->beginChangeGesture();
+            prm->setValueNotifyingHost (prm->convertTo0to1 (realValue));
+            prm->endChangeGesture();
+        }
+    };
+    for (int i = 0; i < 10; ++i) { set ("k" + juce::String (i + 1), p.k[i]); set ("s" + juce::String (i + 1), p.s[i]); }
+    for (int i = 0; i < 5; ++i) set ("f" + juce::String (i + 1), p.f[i]);
+    for (int i = 0; i < 6; ++i) set ("w" + juce::String (i + 1), (float) p.w[i]);
+    set ("sel", (float) p.sel);
+    if (p.cab >= 0) set ("cabtype", (float) p.cab);
+    if (p.mic >= 0) set ("mictype", (float) p.mic);
+    if (p.micPos >= 0.0f) set ("micpos", p.micPos);
+    if (p.micDist >= 0.0f) set ("micdist", p.micDist);
+    styleLabel (presetNote, juce::String (p.name) + ":  " + p.note, juce::Colour (0xffe8e2d0).withAlpha (0.8f), 12.0f,
+                juce::Justification::topLeft, false);
 }
 
 void AmpPanel::rebuild()
@@ -76,22 +344,57 @@ void AmpPanel::rebuild()
     model = std::clamp (amp.box.getSelectedItemIndex(), 0, tube::kNumAmps - 1);
     const auto& spec = tube::ampSpec (model);
     const auto accent = colourOf (spec.accent), text = colourOf (spec.text);
-    styleLabel (brand, spec.brand, text.withAlpha (0.7f), 12.0f, juce::Justification::centredLeft);
+    const bool skinned = spec.skin != 0;
+    styleLabel (brand, spec.brand, juce::Colour (0xffe8e2d0).withAlpha (0.7f), 11.0f, juce::Justification::centredLeft);
+
+    presetBox.clear (juce::dontSendNotification);
+    presetBox.addItem ("Reference settings...", 1);
+    for (size_t i = 0; i < spec.presets.size(); ++i) presetBox.addItem (spec.presets[i].name, (int) i + 2);
+    presetBox.setSelectedId (1, juce::dontSendNotification);
+    presetBox.setVisible (! spec.presets.empty());
+    styleLabel (presetNote, spec.presets.empty() ? "" : "Pick a reference setting above to load dial positions, cab and mic. "
+                "They are starting points read from the clip photos and trimmed against the clip's spectrum; adjust to taste.",
+                juce::Colour (0xffe8e2d0).withAlpha (0.55f), 12.0f, juce::Justification::topLeft, false);
 
     for (const auto& c : spec.controls)
     {
         auto it = std::make_unique<Item>();
         it->spec = c;
+        const bool placed = skinned && c.x >= 0.0f;
+        const auto labelCol = c.lblCol != 0 ? juce::Colour (c.lblCol) : skinText (spec.skin == 1 ? 1 : 2);
         switch (c.kind)
         {
             case tube::CtlKind::Knob:
                 it->knob = std::make_unique<Knob>();
                 it->knob->init (*this, state, c.id, c.label, juce::Slider::RotaryVerticalDrag, accent, text);
+                if (placed)
+                {
+                    auto& k = *it->knob;
+                    k.slider.setLookAndFeel (&lnfFor (spec.skin));
+                    k.slider.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
+                    k.slider.setPopupDisplayEnabled (true, true, this);
+                    k.slider.setRotaryParameters (kPi * 1.25f, kPi * 2.75f, true);
+                    styleLabel (k.label, c.label, labelCol, 9.5f);
+                    k.label.setVisible (c.lbl != 2 && c.label[0] != 0);
+                    if (c.items[0] != 0)
+                    {
+                        const auto names = juce::StringArray::fromTokens (c.items, "|", "");
+                        k.slider.textFromValueFunction = [names] (double v) { return names[std::clamp ((int) std::lround (v), 0, names.size() - 1)]; };
+                    }
+                }
                 break;
             case tube::CtlKind::Slider:
                 it->knob = std::make_unique<Knob>();
                 it->knob->init (*this, state, c.id, c.label, juce::Slider::LinearVertical, accent, text, 44);
-                if (c.freqId[0] != 0)
+                if (placed)
+                {
+                    auto& k = *it->knob;
+                    k.slider.setLookAndFeel (&lnfFor (spec.skin));
+                    k.slider.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
+                    k.slider.setPopupDisplayEnabled (true, true, this);
+                    styleLabel (k.label, c.label, labelCol, 8.5f);
+                }
+                else if (c.freqId[0] != 0)
                 {
                     it->freq = std::make_unique<Knob>();
                     it->freq->init (*this, state, c.freqId, "FREQ", juce::Slider::RotaryVerticalDrag, accent, text, 44);
@@ -100,6 +403,11 @@ void AmpPanel::rebuild()
             case tube::CtlKind::Switch:
                 it->sw = std::make_unique<Toggle>();
                 it->sw->init (*this, state, c.id, c.label, accent, text);
+                if (placed)
+                {
+                    it->sw->button.setLookAndFeel (&lnfFor (spec.skin));
+                    it->sw->button.setColour (juce::ToggleButton::textColourId, skinText (spec.skin == 1 ? 1 : 2));
+                }
                 break;
             case tube::CtlKind::Select:
             {
@@ -122,6 +430,7 @@ void AmpPanel::paint (juce::Graphics& g)
     const auto& spec = tube::ampSpec (model);
     auto r = getLocalBounds().toFloat();
     g.setColour (colourOf (spec.bg)); g.fillRoundedRectangle (r, 8.0f);
+    if (spec.skin != 0) { paintFaceplate (g, spec.skin, face); return; }
     g.setColour (colourOf (spec.panel)); g.fillRoundedRectangle (r.reduced (6.0f), 6.0f);
     g.setColour (colourOf (spec.accent).withAlpha (0.8f));
     g.fillRect (r.reduced (6.0f).removeFromTop (3.0f));
@@ -129,12 +438,47 @@ void AmpPanel::paint (juce::Graphics& g)
 
 void AmpPanel::resized()
 {
+    const auto& spec = tube::ampSpec (model);
     auto area = getLocalBounds().reduced (18, 14);
     auto head = area.removeFromTop (30);
-    amp.box.setBounds (head.removeFromLeft (300).reduced (0, 2));
+    amp.box.setBounds (head.removeFromLeft (260).reduced (0, 2));
     head.removeFromLeft (14);
+    presetBox.setBounds (head.removeFromRight (300).reduced (0, 2));
+    head.removeFromRight (10);
     brand.setBounds (head);
     area.removeFromTop (6);
+
+    if (spec.skin != 0)
+    {
+        const int w = area.getWidth(), h = (int) std::lround ((float) w * spec.aspect);
+        face = area.removeFromTop (h).toFloat();
+        for (auto& it : items)
+        {
+            const auto& c = it->spec;
+            if (c.x < 0.0f) continue;
+            const float cx = face.getX() + c.x * face.getWidth(), cy = face.getY() + c.y * face.getHeight(), d = c.d;
+            switch (c.kind)
+            {
+                case tube::CtlKind::Knob:
+                    it->knob->slider.setBounds ((int) (cx - d * 0.5f), (int) (cy - d * 0.5f), (int) d, (int) d);
+                    it->knob->label.setBounds ((int) (cx - 46), (int) (c.lbl == 1 ? cy + d * 0.5f + 1 : cy - d * 0.5f - 13), 92, 12);
+                    break;
+                case tube::CtlKind::Slider:
+                    it->knob->slider.setBounds ((int) (cx - 12), (int) (cy - d * 0.5f), 24, (int) d);
+                    it->knob->label.setBounds ((int) (cx - 15), (int) (cy + d * 0.5f + 1), 30, 11);
+                    break;
+                case tube::CtlKind::Switch:
+                    it->sw->button.setBounds ((int) (cx - 36), (int) (cy - 10), 72, 36);
+                    break;
+                default: break;
+            }
+        }
+        area.removeFromTop (14);
+        presetNote.setBounds (area.removeFromTop (70));
+        return;
+    }
+    face = {};
+    presetNote.setBounds ({});
 
     std::vector<Item*> knobs, sliders, switches, selects;
     for (auto& it : items)
@@ -524,7 +868,7 @@ void ChainStrip::mouseDown (const juce::MouseEvent& e)
 } // namespace ui
 
 //==============================================================================
-TubeStackEditor::TubeStackEditor (TubeStackProcessor& p)
+ValveBassEditor::ValveBassEditor (ValveBassProcessor& p)
     : AudioProcessorEditor (&p), proc (p), strip (p.apvts), inputPanel (p.apvts, p.tuner),
       ampPanel (p.apvts), cabPanel (p.apvts), outPanel (p.apvts)
 {
@@ -541,7 +885,7 @@ TubeStackEditor::TubeStackEditor (TubeStackProcessor& p)
     select (5);
 }
 
-void TubeStackEditor::select (int tile)
+void ValveBassEditor::select (int tile)
 {
     if (current) current->setVisible (false);
     switch (tile)
@@ -557,19 +901,19 @@ void TubeStackEditor::select (int tile)
     resized();
 }
 
-void TubeStackEditor::paint (juce::Graphics& g)
+void ValveBassEditor::paint (juce::Graphics& g)
 {
     g.setGradientFill (juce::ColourGradient (juce::Colour (0xff2b2118), 0, 0, juce::Colour (0xff120d09), 0, (float) getHeight(), false));
     g.fillAll();
     g.setColour (kAmber);
     g.setFont (juce::FontOptions (24.0f, juce::Font::bold));
-    g.drawText ("TUBESTACK BASS", 20, 8, 300, 30, juce::Justification::centredLeft);
+    g.drawText ("VALVEBASS", 20, 8, 300, 30, juce::Justification::centredLeft);
     g.setColour (kCream.withAlpha (0.5f));
     g.setFont (juce::FontOptions (12.0f));
     g.drawText ("click a block to edit it   |   click the red LED on a pedal to switch it on / off", 20, 36, 600, 16, juce::Justification::centredLeft);
 }
 
-void TubeStackEditor::resized()
+void ValveBassEditor::resized()
 {
     auto area = getLocalBounds();
     area.removeFromTop (58);

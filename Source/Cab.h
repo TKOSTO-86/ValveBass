@@ -8,7 +8,7 @@ struct Pk { float f, q, g; };
 struct CabModel { const char* name; float hp, lp; bool tweeter; Pk pk[5]; };
 struct MicModel { const char* name; float hp, lp; Pk pk[3]; };
 
-constexpr int kNumCabs = 14, kNumMics = 8;
+constexpr int kNumCabs = 16, kNumMics = 8;
 
 inline const CabModel& cabModel (int i)
 {
@@ -16,7 +16,8 @@ inline const CabModel& cabModel (int i)
     static const CabModel c[kNumCabs] = {
         { "Mesa Powerhouse-style 4x10",   45,  6000, false, { {90,1.1f,3},   {350,1.0f,-3.5f}, {1800,1,2},     {3200,1.5f,3},  n } },
         { "Mesa Subway-style 2x10",       50,  6500, false, { {100,1,2.5f},  {450,1,-3},       {2200,1.2f,3.5f},{5000,2,1.5f},  n } },
-        { "Mesa Subway-style 1x15",       40,  4500, false, { {70,1.2f,3.5f},{250,1,1},        {900,1,-2.5f},  {2000,1.2f,1.5f}, n } },
+        // Subway Ultra-Lite 1x15: front-ported (F3 57 Hz, F10 38 Hz), neodymium 15", adjustable horn (> 12 kHz), midrange presence
+        { "Mesa Subway-style 1x15",       38, 12000, true,  { {62,1.4f,3.5f},{240,1,-0.5f},    {1000,1,1.5f},  {2500,1.2f,1.5f}, {5500,2,1} } },
         { "Hartke HyDrive-style 4x10",    42,  8500, false, { {85,1.1f,2.5f},{300,1,-2},       {2500,1,4},     {4500,1.5f,3.5f}, {7000,3,1.5f} } },
         { "Hartke HyDrive-style 2x10",    50,  8500, false, { {95,1,2},      {400,1,-2.5f},    {2800,1,4},     {5000,1.5f,3},  n } },
         { "Hartke HyDrive-style 8x10",    35,  7500, false, { {60,1.2f,3.5f},{150,1,1.5f},     {500,1,-3},     {2500,1.2f,3.5f},{4500,1.5f,2} } },
@@ -28,6 +29,10 @@ inline const CabModel& cabModel (int i)
         { "Classic 8x10 fridge",          35,  4800, false, { {60,1.2f,4},   {120,1,2},        {500,1,-3},     {1500,1.2f,2},  n } },
         { "Classic 2x15 ported",          35,  3800, false, { {55,1.2f,4},   {110,1,2},        {1000,1.2f,-3}, n, n } },
         { "No cab (flat)",                20, 20000, false, { n, n, n, n, n } },
+        // appended (keeps the saved index of every older cab)
+        // HyDrive 1x15: paper / aluminium hybrid cone, vented, 1" HF driver, 45 Hz - 17 kHz (-3 dB)
+        { "Hartke HyDrive-style 1x15",    40, 14000, true,  { {85,1.2f,2.5f},{250,1,-1},       {1800,1,2.5f},  {3500,1.4f,3},  {7000,2,1.5f} } },
+        { "Mesa Powerhouse-style 6x10",   38,  6000, false, { {80,1.1f,3.5f},{350,1,-3.5f},    {1800,1,2},     {3200,1.5f,2.5f}, n } },
     };
     return c[std::clamp (i, 0, kNumCabs - 1)];
 }
